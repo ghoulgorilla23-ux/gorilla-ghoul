@@ -23,10 +23,15 @@ function limb(a,b,r,m,solid=true){const d=b.clone().sub(a),o=mesh(new THREE.Cyli
  o.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());if(solid)solids.push({line:new THREE.Line3(a,b),r});return o}
 
 const ground=mesh(new THREE.PlaneGeometry(80,80,40,40),dirt,V());ground.rotation.x=-Math.PI/2;
-for(let i=0;i<70;i++){const x=rnd(-35,35),z=rnd(-35,35);if(Math.hypot(x,z)<9||Math.hypot(x,z-18)<9)continue;
- const h=rnd(12,20),r=rnd(.6,1.1);limb(V(x,0,z),V(x,h,z),r,bark);
- for(let b=0;b<5;b++){const a=b*2.4,s=V(x,2+b*(h-4)/5,z),e=s.clone().add(V(Math.cos(a)*4,.6,Math.sin(a)*4));limb(s,e,.25,bark);ball(.9,leaf,e)}
- ball(3.5,leaf,V(x,h,z))}
+const trees=[],woods=new THREE.Group();scene.add(woods);
+function forest(code){woods.clear();trees.length=0;for(let i=solids.length-1;i>=0;i--)if(solids[i].tree)solids.splice(i,1);
+ let n=[...code].reduce((a,c)=>a*31+c.charCodeAt(0),7)>>>0;const R=(a,b)=>{n=(n*1664525+1013904223)>>>0;return a+n/4294967296*(b-a)};
+ const wood=(a,b,r)=>{woods.add(limb(a,b,r,bark));solids[solids.length-1].tree=true};
+ for(let i=0;i<70;i++){const x=R(-35,35),z=R(-35,35),h=R(12,20),r=R(.6,1.1),turn=R(0,6.3);if(Math.hypot(x,z)<9||Math.hypot(x,z-18)<9)continue;
+  trees.push({x,z,r});wood(V(x,0,z),V(x,h,z),r);
+  for(let b=0;b<5;b++){const a=turn+b*2.4,p=V(x,2+b*(h-4)/5,z),e=p.clone().add(V(Math.cos(a)*4,.6,Math.sin(a)*4));wood(p,e,.25);ball(.9,leaf,e,woods)}
+  ball(3.5,leaf,V(x,h,z),woods)}}
+forest('KQZT');
 for(let i=0;i<32;i++){if(i>=14&&i<=18)continue;const a=i/32*Math.PI*2,x=Math.sin(a)*4,z=18+Math.cos(a)*4;limb(V(x,0,z),V(x,7,z),.45,bark)}
 for(let i=0;i<6;i++){const a=i*Math.PI/3,x=Math.cos(a)*3,z=Math.sin(a)*3;limb(V(x,0,z),V(x,3.2,z),.18,bark)}
 mesh(new THREE.ConeGeometry(4.3,1.8,6),leaf,V(0,4.1,0));
@@ -77,7 +82,7 @@ document.getElementById('go').onclick=async()=>{
  catch(e){msg.textContent='Could not start VR: '+e.message}};
 
 let t=location.search.includes('night')?720:0,weather=0,last=0,speed=3,crashed=false;
-const vel=V();
+const vel=V();let wander=null;
 renderer.setAnimationLoop(ms=>{const dt=Math.min((ms-last)/1000,.033)||.016;last=ms;
  if(renderer.xr.isPresenting&&!crashed)update(dt);renderer.render(scene,camera)});
 
@@ -107,14 +112,20 @@ function update(dt){rig.updateMatrixWorld(true);
  speed+=(Math.min(6,Math.max(3,shift.length()/dt))-speed)*dt;
  if(night!=ghoul.visible){ghoul.visible=night;ghoul.position.set(-30,0,-30);gain.gain.value=0}
  if(!night)return;
- const to=head.clone().sub(V(0,1.5,0));to.y=Math.max(0,to.y);to.sub(ghoul.position);
- ghoul.position.add(to.clampLength(0,speed*1.1*dt));
+const hidden=Math.hypot(head.x,head.z-18)<4.4&&head.y<7.2,g=ghoul.position;
+ let goal;
+ if(hidden){if(!wander||g.distanceTo(wander)<1)wander=V(rnd(-30,30),0,rnd(-30,10));goal=wander}
+ else{wander=null;goal=head.clone().sub(V(0,1.5,0));goal.y=Math.max(0,goal.y);
+  if(goal.y>1){let tr=null,best=6;for(const q of trees){const d=Math.hypot(q.x-goal.x,q.z-goal.z);if(d<best){best=d;tr=q}}
+   if(tr&&goal.y-g.y>.3){const out=V(goal.x-tr.x,0,goal.z-tr.z).setLength(tr.r+.35);
+    if(Math.hypot(g.x-tr.x,g.z-tr.z)>tr.r+.6)goal=V(tr.x+out.x,g.y,tr.z+out.z);else goal=V(g.x,goal.y,g.z)}}}
+ const to=goal.clone().sub(g);g.add(to.clampLength(0,(hidden?2:speed*1.1)*dt));
  const dx=ghoul.position.x,dz=ghoul.position.z-18,r=Math.hypot(dx,dz);
  if(r<5.5&&r>0){ghoul.position.x=dx/r*5.5;ghoul.position.z=18+dz/r*5.5}
- ghoul.rotation.y=Math.atan2(head.x-ghoul.position.x,head.z-ghoul.position.z);
+ const see=hidden?wander:head;ghoul.rotation.y=Math.atan2(see.x-ghoul.position.x,see.z-ghoul.position.z);
  const dist=head.distanceTo(ghoul.position.clone().add(V(0,1.5,0)));
- tune(dt,Math.max(0,.15*(1-dist/30)));
- if(dist<.9){crashed=true;gain.gain.value=0;renderer.xr.getSession().end();document.getElementById('go').style.display='none';msg.textContent='GAME CRASHED. Reload the page to play again.'}}
+ tune(dt,hidden?0:Math.max(0,.15*(1-dist/30)));
+ if(!hidden&&dist<.9){crashed=true;gain.gain.value=0;renderer.xr.getSession().end();document.getElementById('go').style.display='none';msg.textContent='GAME CRASHED. Reload the page to play again.'}}
 </script><script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
@@ -188,7 +199,7 @@ function data(c){c.on('open',()=>get(c.peer).conn=c);
  c.on('data',d=>{const q=get(c.peer);q.conn=c;Object.assign(q,{name:String(d.n).slice(0,10),color:/^\d{3}$/.test(d.c)?d.c:'555',talk:!!d.t,pose:d,seen:Date.now()})});
  c.on('close',()=>drop(c.peer))}
 function voice(call){call.on('stream',s=>{const q=get(call.peer);q.audio=new Audio();q.audio.srcObject=s;q.audio.muted=!!q.muted;q.audio.play()})}
-function join(){if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
+function join(){forest(me.code);if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
  const tryslot=i=>{if(i>9)return;const p=peer=new Peer(pre+i);
   p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();tryslot(i+1)}});
   p.on('connection',c=>{if(c.metadata!='probe')data(c)});p.on('call',c=>{c.answer(mic);voice(c)});
