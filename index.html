@@ -119,7 +119,7 @@ function update(dt){rig.updateMatrixWorld(true);
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
 const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ', code4=()=>[0,1,2,3].map(()=>A[Math.random()*26|0]).join('');
-const me={name:'GHOUL'+(Math.random()*900+100|0),color:'374',code:code4(),open:true};
+const me={name:'GHOUL'+(Math.random()*900+100|0),color:'374',code:'....',open:false};
 const css=c=>'#'+[...c].map(d=>(d*28|0).toString(16).padStart(2,'0')).join('');
 
 // One model for you, other players and the night bot
@@ -191,12 +191,20 @@ function voice(call){call.on('stream',s=>{const q=get(call.peer);q.audio=new Aud
 function join(){if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
  const tryslot=i=>{if(i>9)return;const p=peer=new Peer(pre+i);
   p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();tryslot(i+1)}});
-  p.on('connection',data);p.on('call',c=>{c.answer(mic);voice(c)});
+  p.on('connection',c=>{if(c.metadata!='probe')data(c)});p.on('call',c=>{c.answer(mic);voice(c)});
   p.on('open',()=>{for(let j=0;j<10;j++)if(j!=i){data(p.connect(pre+j));if(mic)voice(p.call(pre+j,mic))}})};
  tryslot(0)}
 (async()=>{try{mic=await navigator.mediaDevices.getUserMedia({audio:true});
   const ac=new AudioContext(),an=ac.createAnalyser(),probe=mic.clone();ac.createMediaStreamSource(probe).connect(an);const buf=new Uint8Array(an.fftSize);
-  level=()=>{ac.resume();an.getByteTimeDomainData(buf);return Math.max(...buf)-128}}catch(e){}join()})();
+  level=()=>{ac.resume();an.getByteTimeDomainData(buf);return Math.max(...buf)-128}}catch(e){}auto()})();
+
+// Join the busiest public room that has space (private codes are never searched)
+function auto(){const rooms=['KQZT','BVNM','PLRX','DWGH','FJSA'],count=rooms.map(()=>0),probe=new Peer();let done=false;
+ const finish=()=>{if(done)return;done=true;probe.destroy();if(me.code!='....')return;
+  const open=rooms.map((r,i)=>[r,count[i]]).filter(x=>x[1]<10),best=Math.max(...open.map(x=>x[1])),pick=open.filter(x=>x[1]==best);
+  me.code=pick.length?pick[Math.random()*pick.length|0][0]:code4();join()};
+ probe.on('open',()=>{rooms.forEach((r,i)=>{for(let j=0;j<10;j++){const c=probe.connect('gghoul-'+r+'-'+j,{metadata:'probe'});c.on('open',()=>count[i]++)}});setTimeout(finish,4000)});
+ setTimeout(finish,9000)}
 
 let tick=0,draw=0;const base=update;
 update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440;
