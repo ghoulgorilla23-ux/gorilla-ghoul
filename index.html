@@ -51,7 +51,12 @@ const hands=[0,1].map(i=>{const grip=renderer.xr.getControllerGrip(i);rig.add(gr
   [[-h.side*.065,.02],[-h.side*.03,-.055],[h.side*.035,-.055]].forEach(([x,z],k)=>h.fingers[k].position.set(x,0,z))});
  return h});
 
-function moveHand(h,goal){const target=goal.clone().addScaledVector(h.n,-.02),d=target.clone().sub(h.pos),steps=Math.min(40,Math.ceil(d.length()/.04));
+function moveHand(h,goal){
+ // let go as soon as the controller lifts away from the surface
+ const rel=goal.clone().sub(rig.position),step=h.rel?rel.clone().sub(h.rel):V();h.rel=rel;
+ const lift=step.dot(h.n);
+ if(lift>.003&&lift>step.length()*.6){h.n.set(0,0,0);const q=goal.clone();push(q,.06);h.pos.copy(q);return null}
+ const target=goal.clone().addScaledVector(h.n,-.005),d=target.clone().sub(h.pos),steps=Math.min(40,Math.ceil(d.length()/.04));
  d.divideScalar(steps||1);const p=h.pos.clone();
  for(let i=0;i<steps;i++){p.add(d);const n=push(p,.06);if(n){h.pos.copy(p);h.n.copy(n);
    if(p.distanceTo(goal)>1)break;return p.clone().sub(goal)}}
@@ -322,5 +327,15 @@ update=function(dt){before(dt);
  for(const o of Object.values(peers))if(o.av&&o.pose){if(o.owner&&!o.badge){o.badge=label('OWNER','#2f6');o.av.g.add(o.badge)}
   if(o.badge){o.badge.visible=!!o.owner;o.badge.position.fromArray(o.pose.p);o.badge.position.y+=.55}}
 };
+</script>
+<script>
+// Rock wall around the map: 35 high (tallest tree is about 24), nothing to grip
+const rock=mat({map:tex(105,105,112,6)});
+for(const s of[-1,1]){box(2,36,82,rock,V(s*40,18,0));box(82,36,2,rock,V(0,18,s*40))}
+for(let i=-38;i<=38;i+=4)for(const s of[-1,1]){mesh(new THREE.DodecahedronGeometry(rnd(1.2,2.4)),rock,V(s*39.8,rnd(0,2),i));mesh(new THREE.DodecahedronGeometry(rnd(1.2,2.4)),rock,V(i,rnd(0,2),s*39.8))}
+const inside=update;
+update=function(dt){inside(dt);
+ const off=V().setFromMatrixPosition(camera.matrixWorld).sub(V().setFromMatrixPosition(rig.matrixWorld));
+ for(const a of['x','z']){const p=rig.position[a]+off[a];if(Math.abs(p)>37.5){rig.position[a]=Math.sign(p)*37.5-off[a];if(vel[a]*p>0)vel[a]=0}}};
 </script>
 </body></html>
