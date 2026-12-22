@@ -82,7 +82,16 @@ document.getElementById('go').onclick=async()=>{
  catch(e){msg.textContent='Could not start VR: '+e.message}};
 
 let t=location.search.includes('night')?720:0,weather=0,last=0,speed=3,crashed=false;
-const vel=V();let wander=null;
+const vel=V();let wander=null,spot=null,sight=false,lookT=0,talking=false;
+// Can the bot see your head? Close enough, in front of it, nothing in the way
+function canSee(head){const eye=ghoul.position.clone().add(V(0,1.6,0)),d=head.clone().sub(eye),len=d.length();
+ if(len>15)return false;d.normalize();
+ const facing=V(Math.sin(ghoul.rotation.y),0,Math.cos(ghoul.rotation.y)),flat=V(d.x,0,d.z).normalize();
+ if(len>2&&facing.dot(flat)<.5)return false;
+ const p=V(),c=V();for(let k=.6;k<len-.4;k+=.4){p.copy(eye).addScaledVector(d,k);
+  for(const o of solids){o.line.closestPointToPoint(p,true,c);if(p.distanceTo(c)<o.r)return false}}
+ return true}
+
 renderer.setAnimationLoop(ms=>{const dt=Math.min((ms-last)/1000,.033)||.016;last=ms;
  if(renderer.xr.isPresenting&&!crashed)update(dt);renderer.render(scene,camera)});
 
@@ -110,19 +119,24 @@ function update(dt){rig.updateMatrixWorld(true);
  if(rain.visible){for(let i=1;i<4500;i+=3){drops[i]-=12*dt;if(drops[i]<0)drops[i]+=10}rg.attributes.position.needsUpdate=true;rain.position.set(head.x,head.y-3,head.z)}
 
  speed+=(Math.min(6,Math.max(3,shift.length()/dt))-speed)*dt;
- if(night!=ghoul.visible){ghoul.visible=night;ghoul.position.set(-30,0,-30);gain.gain.value=0}
+ if(night!=ghoul.visible){ghoul.visible=night;ghoul.position.set(-30,0,-30);spot=null;gain.gain.value=0}
  if(!night)return;
 const hidden=Math.hypot(head.x,head.z-18)<4.4&&head.y<7.2,g=ghoul.position;
+ lookT-=dt;if(lookT<=0){lookT=.2;sight=!hidden&&canSee(head)}
+ const heard=!hidden&&talking&&head.distanceTo(g)<25,chasing=!hidden&&(sight||heard);
+ if(hidden){spot=null;sight=false}
+ if(chasing){spot=head.clone();wander=null}
+ else if(spot&&Math.hypot(spot.x-g.x,spot.z-g.z)<1.5)spot=null;
  let goal;
- if(hidden){if(!wander||g.distanceTo(wander)<1)wander=V(rnd(-30,30),0,rnd(-30,10));goal=wander}
- else{wander=null;goal=head.clone().sub(V(0,1.5,0));goal.y=Math.max(0,goal.y);
+ if(!spot){if(!wander||Math.hypot(wander.x-g.x,wander.z-g.z)<1)wander=V(rnd(-30,30),0,rnd(-30,30));goal=wander.clone();goal.y=0}
+ else{goal=spot.clone().sub(V(0,1.5,0));goal.y=Math.max(0,goal.y);
   if(goal.y>1){let tr=null,best=6;for(const q of trees){const d=Math.hypot(q.x-goal.x,q.z-goal.z);if(d<best){best=d;tr=q}}
    if(tr&&goal.y-g.y>.3){const out=V(goal.x-tr.x,0,goal.z-tr.z).setLength(tr.r+.35);
     if(Math.hypot(g.x-tr.x,g.z-tr.z)>tr.r+.6)goal=V(tr.x+out.x,g.y,tr.z+out.z);else goal=V(g.x,goal.y,g.z)}}}
- const to=goal.clone().sub(g);g.add(to.clampLength(0,(hidden?2:speed*1.1)*dt));
+ const to=goal.clone().sub(g);g.add(to.clampLength(0,(spot?speed*1.1:2)*dt));
  const dx=ghoul.position.x,dz=ghoul.position.z-18,r=Math.hypot(dx,dz);
  if(r<5.5&&r>0){ghoul.position.x=dx/r*5.5;ghoul.position.z=18+dz/r*5.5}
- const see=hidden?wander:head;ghoul.rotation.y=Math.atan2(see.x-ghoul.position.x,see.z-ghoul.position.z);
+ const see=spot||wander;ghoul.rotation.y=Math.atan2(see.x-ghoul.position.x,see.z-ghoul.position.z);
  const dist=head.distanceTo(ghoul.position.clone().add(V(0,1.5,0)));
  tune(dt,hidden?0:Math.max(0,.15*(1-dist/30)));
  if(!hidden&&dist<.9){crashed=true;gain.gain.value=0;renderer.xr.getSession().end();document.getElementById('go').style.display='none';msg.textContent='GAME CRASHED. Reload the page to play again.'}}
@@ -229,7 +243,7 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
  if(Math.hypot(head.x,head.z-18)<4.4&&head.y<7)rain.position.y=-99;
  const ptt=hands.some(h=>h.pad&&h.pad.buttons[4]&&h.pad.buttons[4].pressed),on=me.open||ptt;
  if(mic)mic.getAudioTracks()[0].enabled=on;
- me.talk=on&&level()>12;
+ me.talk=on&&level()>12;talking=me.talk;
  self.g.position.copy(head);self.g.rotation.y=yaw;self.mouth.scale.y=me.talk?2+Math.random()*4:1;
  // show your own arms in the mirror
  for(const p of panels){hands.forEach((h,i)=>{const l=p.o.worldToLocal(h.pos.clone());let hit=null;
