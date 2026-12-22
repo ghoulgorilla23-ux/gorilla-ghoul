@@ -215,10 +215,10 @@ let peer,peers={},mic,level=()=>0;
 function get(id){return peers[id]||(peers[id]={})}
 function drop(id){const q=peers[id];if(!q)return;if(q.av)scene.remove(q.av.g);if(q.audio)q.audio.srcObject=null;delete peers[id]}
 function data(c){c.on('open',()=>get(c.peer).conn=c);
- c.on('data',d=>{const q=get(c.peer);q.conn=c;Object.assign(q,{name:String(d.n).slice(0,10),color:/^\d{3}$/.test(d.c)?d.c:'555',talk:!!d.t,seen:Date.now()});if(d.p)q.pose=d});
+ c.on('data',d=>{if(d.cmd){obey(c,d);return}checkOwner(c,d);const q=get(c.peer);q.conn=c;Object.assign(q,{name:String(d.n).slice(0,10),color:/^\d{3}$/.test(d.c)?d.c:'555',talk:!!d.t,seen:Date.now()});if(d.p)q.pose=d});
  c.on('close',()=>drop(c.peer))}
 function voice(call){call.on('stream',s=>{const q=get(call.peer);q.audio=new Audio();q.audio.srcObject=s;q.audio.muted=!!q.muted;q.audio.play()})}
-function join(){forest(me.code);if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
+function join(){if(banned)return;forest(me.code);if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
  const tryslot=i=>{if(i>9)return;const p=peer=new Peer(pre+i);
   p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();tryslot(i+1)}});
   p.on('connection',c=>{if(c.metadata!='probe')data(c)});p.on('call',c=>{c.answer(mic);voice(c)});
@@ -236,9 +236,10 @@ function auto(){const rooms=['KQZT','BVNM','PLRX','DWGH','FJSA'],count=rooms.map
  probe.on('open',()=>{rooms.forEach((r,i)=>{for(let j=0;j<10;j++){const c=probe.connect('gghoul-'+r+'-'+j,{metadata:'probe'});c.on('open',()=>count[i]++)}});setTimeout(finish,4000)});
  setTimeout(finish,9000)}
 
-let tick=0,draw=0;const base=update;
+let tick=0,draw=0,own=null,banned=false;try{banned=!!localStorage.getItem('gghoul-ban')}catch(e){}
+const base=update;
 setInterval(()=>{if(renderer.xr.isPresenting)return;if(mic)mic.getAudioTracks()[0].enabled=false;
- for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({n:me.name,c:me.color,t:false})},1000);
+ for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({n:me.name,c:me.color,t:false,own})},1000);
 update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440;
  base(dt);
  const head=V().setFromMatrixPosition(camera.matrixWorld),q=new THREE.Quaternion().setFromRotationMatrix(camera.matrixWorld),yaw=new THREE.Euler().setFromQuaternion(q,'YXZ').y;
@@ -254,7 +255,7 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
  draw-=dt;if(draw<0){draw=.2;for(const p of panels){p.keys=[];p.x.fillStyle='#111a22';p.x.fillRect(0,0,p.c.width,p.c.height);p.draw(p);p.tx.needsUpdate=true}}
  tick-=dt;if(tick<0){tick=.07;const d={n:me.name,c:me.color,t:me.talk,p:head.toArray(),y:yaw,
    h:hands.map(h=>[h.pos.toArray(),h.model.quaternion.toArray(),h.fingers.map(f=>[f.rotation.x,f.rotation.y])])};
-  for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send(d)}
+  for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({...d,own})}
  for(const id in peers){const o=peers[id],d=o.pose;if(o.seen&&Date.now()-o.seen>8000){drop(id);continue}if(!d)continue;
   if(!o.av){o.av=avatar(0x555555,true);scene.add(o.av.g)}const a=o.av;a.m.color.set(css(o.color));
   a.head.position.fromArray(d.p);
@@ -265,6 +266,61 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
   a.hs.forEach((s,i)=>{const[p,r,f]=d.h[i];s.h.position.fromArray(p);s.h.quaternion.fromArray(r);s.f.forEach((n,k)=>n.rotation.set(f[k][0],f[k][1],0))});
   for(const s of a.hs){const from=a.body.position.clone().add(V(s.s*.2,-.3,0).applyAxisAngle(V(0,1,0),d.y)),v=s.h.position.clone().sub(from);
    s.arm.position.copy(from).addScaledVector(v,.5);s.arm.scale.y=v.length();s.arm.quaternion.setFromUnitVectors(V(0,1,0),v.normalize())}}
+};
+</script>
+<script>
+// Owner powers. Only a signature made with the private owner key is accepted.
+const PUB={kty:'EC',crv:'P-256',x:'Z6VoioqAfcBUiBcTkKiyEh30q-_iM7RxWTcbwxu_jkY',y:'pXA2m-I2_QjId3sddwJ3XuTP0FcqSNdKVmolC9WUk_M'},ALG={name:'ECDSA',hash:'SHA-256'},CURVE={name:'ECDSA',namedCurve:'P-256'};
+const bytes=a=>new TextEncoder().encode(a.join('|'));
+const pubKey=()=>crypto.subtle.importKey('jwk',PUB,CURVE,false,['verify']);
+async function valid(parts,sig,time){if(!Array.isArray(sig)||Math.abs(Date.now()-time)>300000)return false;
+ return crypto.subtle.verify(ALG,await pubKey(),new Uint8Array(sig),bytes(parts))}
+async function checkOwner(c,d){const q=get(c.peer);if(!d.own){q.owner=false;q.proof='';return}
+ const id=String(d.own.s);if(q.proof===id)return;q.proof=id;q.owner=await valid(['tag',c.peer,d.own.time],d.own.s,d.own.time)}
+function lockOut(){banned=true;if(peer)peer.destroy();Object.keys(peers).forEach(drop);const s=renderer.xr.getSession&&renderer.xr.getSession();if(s)s.end();
+ document.getElementById('go').style.display='none';msg.textContent='You have been banned from Gorilla Ghoul.'}
+const avoid=new Set();
+async function obey(c,d){if(!['ban','kick'].includes(d.cmd)||!await valid([d.cmd,d.to,d.time],d.s,d.time))return;
+ if(!peer||d.to!==peer.id){drop(d.to);return}
+ if(d.cmd=='ban'){try{localStorage.setItem('gghoul-ban','1')}catch(e){}lockOut()}
+ else{avoid.add(me.code);const rooms=['KQZT','BVNM','PLRX','DWGH','FJSA'].filter(r=>!avoid.has(r));
+  me.code=rooms[Math.random()*rooms.length|0]||code4();rig.position.set(0,0,18);join()}}
+if(banned)lockOut();
+
+function label(words,col){const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');
+ x.font='bold 90px monospace';x.textAlign='center';x.lineWidth=10;x.strokeStyle='#000';x.fillStyle=col;x.strokeText(words,256,95);x.fillText(words,256,95);
+ const o=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),fog:false}));o.scale.set(.6,.15,1);return o}
+const myTag=label('OWNER','#2f6');myTag.position.y=.55;self.head.add(myTag);myTag.visible=false;
+
+let ownerKey=null,showTag=false;const hammers={};
+function hammer(word,side,col){const g=new THREE.Group();scene.add(g);g.visible=false;
+ box(.04,.04,.4,bark,V(0,0,-.2),g);box(.3,.18,.18,mat({color:col}),V(0,0,-.45),g);
+ const l=label(word,'#fff');l.position.set(0,.18,-.45);g.add(l);hammers[word]={g,side,hit:{}}}
+async function send(cmd,to){const time=Date.now(),s=Array.from(new Uint8Array(await crypto.subtle.sign(ALG,ownerKey,bytes([cmd,to,time]))));
+ for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({cmd,to,time,s})}
+async function prove(){if(!showTag||!peer){own=null;return}const time=Date.now();
+ own={time,s:Array.from(new Uint8Array(await crypto.subtle.sign(ALG,ownerKey,bytes(['tag',peer.id,time]))))}}
+(async()=>{try{const m=(location.hash||'').match(/owner=([\w-]+)/);
+  const d=m?m[1]:localStorage.getItem('gghoul-owner');if(!d)return;
+  const k=await crypto.subtle.importKey('jwk',{...PUB,d},CURVE,false,['sign']);
+  const test=await crypto.subtle.sign(ALG,k,bytes(['test']));
+  if(!await crypto.subtle.verify(ALG,await pubKey(),test,bytes(['test'])))return;
+  ownerKey=k;localStorage.setItem('gghoul-owner',d);if(m)history.replaceState(null,'',location.pathname+location.search);
+  hammer('BAN',1,0xcc2222);hammer('KICK',-1,0x2255cc);setInterval(prove,3000);
+  panel(1.6,1.2,V(-3.4,1.2,18),Math.PI/2,p=>{text(p,'OWNER CONTROLS',20,45,40,'#2f6');
+   ['BAN','KICK'].forEach((w,i)=>{const h=hammers[w];key(p,(h.g.visible?'UNEQUIP ':'EQUIP ')+w+' HAMMER',40,80+i*110,560,80,()=>h.g.visible=!h.g.visible,h.g.visible)});
+   key(p,'OWNER TAG: '+(showTag?'ON':'OFF'),40,320,560,80,()=>{showTag=!showTag;myTag.visible=showTag;prove()},showTag)});
+ }catch(e){}})();
+
+const before=update;
+update=function(dt){before(dt);
+ for(const [word,h] of Object.entries(hammers)){const hand=hands.find(o=>o.side==h.side);if(!hand||!h.g.visible)continue;
+  h.g.position.copy(hand.pos);h.g.quaternion.copy(hand.model.quaternion);
+  const tip=V(0,0,-.45).applyQuaternion(h.g.quaternion).add(h.g.position);
+  for(const id in peers){const d=peers[id].pose;if(!d)continue;const a=V().fromArray(d.p),b=a.clone();b.y-=.45;
+   if((tip.distanceTo(a)<.35||tip.distanceTo(b)<.4)&&!(Date.now()-h.hit[id]<4000)){h.hit[id]=Date.now();send(word.toLowerCase(),id)}}}
+ for(const o of Object.values(peers))if(o.av&&o.pose){if(o.owner&&!o.badge){o.badge=label('OWNER','#2f6');o.av.g.add(o.badge)}
+  if(o.badge){o.badge.visible=!!o.owner;o.badge.position.fromArray(o.pose.p);o.badge.position.y+=.55}}
 };
 </script>
 </body></html>
