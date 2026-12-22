@@ -133,6 +133,11 @@ const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ', code4=()=>[0,1,2,3].map(()=>A[Math.random(
 const me={name:'GHOUL'+(Math.random()*900+100|0),color:'374',code:'....',open:false};
 const css=c=>'#'+[...c].map(d=>(d*28|0).toString(16).padStart(2,'0')).join('');
 
+// Remember name, color and mic mode on this headset
+try{const d=JSON.parse(localStorage.getItem('gghoul'))||{};
+ if(d.name)me.name=String(d.name).slice(0,10);if(/^\d{3}$/.test(d.color))me.color=d.color;if(typeof d.open=='boolean')me.open=d.open}catch(e){}
+const save=()=>{try{localStorage.setItem('gghoul',JSON.stringify({name:me.name,color:me.color,open:me.open}))}catch(e){}};
+
 // One model for you, other players and the night bot
 function avatar(color,hands){const g=new THREE.Group(),m=mat({color}),black=new THREE.MeshBasicMaterial({color:0}),white=new THREE.MeshBasicMaterial({color:0xffffff,fog:false});
  const head=new THREE.Group(),body=new THREE.Group();g.add(head,body);
@@ -175,13 +180,13 @@ panel(2,1.5,V(0,1.2,21.3),Math.PI,p=>{
  text(p,'PLAYERS IN ROOM: '+(1+Object.keys(peers).length),20,40,38,'#8f8');
  text(p,`NAME ${me.name}   COLOR ${me.color}`,20,85);text(p,'SERVER CODE '+me.code,20,125);
  ['name','color','code'].forEach((t,i)=>key(p,t.toUpperCase(),20+i*130,145,120,55,()=>{tab=t;typed=''},tab==t));
- key(p,me.open?'MIC: OPEN':'MIC: PUSH A/X',430,145,340,55,()=>me.open=!me.open);
+ key(p,me.open?'MIC: OPEN':'MIC: PUSH A/X',430,145,340,55,()=>{me.open=!me.open;save()});
  text(p,`new ${tab}: ${typed}`,20,245,34,'#ff8');
  [...(A+'0123456789')].forEach((ch,i)=>key(p,ch,20+i%9*85,270+(i/9|0)*62,75,54,()=>{if(typed.length<(tab=='name'?10:tab=='color'?3:4))typed+=ch}));
  key(p,'DEL',20,525,200,55,()=>typed=typed.slice(0,-1));
  key(p,'ENTER',240,525,300,55,()=>{if(tab=='name'&&typed)me.name=typed;
   if(tab=='color'&&/^\d{3}$/.test(typed)){me.color=typed;self.m.color.set(css(typed));skin.color.set(css(typed));fur.color.set(css(typed))}
-  if(tab=='code'&&typed.length==4){me.code=typed;join()}typed=''})});
+  if(tab=='code'&&typed.length==4){me.code=typed;join()}save();typed=''})});
 skin.color.set(css(me.color));fur.color.set(css(me.color));
 
 // Leaderboard in the gazebo (both sides)
