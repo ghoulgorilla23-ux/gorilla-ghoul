@@ -10,11 +10,20 @@ const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;document.body.appendChild(renderer.domElement);
 const rig=new THREE.Group();rig.position.set(0,0,18);rig.add(camera);scene.add(rig);
 
-function tex(r,g,b,rep){const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');
- for(let i=0;i<32;i++)for(let j=0;j<32;j++){const k=rnd(.7,1.2);x.fillStyle=`rgb(${r*k|0},${g*k|0},${b*k|0})`;x.fillRect(i,j,1,1)}
- const t=new THREE.CanvasTexture(c);t.magFilter=THREE.NearestFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);return t}
+function tex(r,g,b,rep,kind){const S=256,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+ const col=k=>`rgb(${Math.min(255,r*k)|0},${Math.min(255,g*k)|0},${Math.min(255,b*k)|0})`;
+ x.fillStyle=col(1);x.fillRect(0,0,S,S);
+ const many=(n,f)=>{for(let i=0;i<n;i++){const px=rnd(0,S),py=rnd(0,S);for(const ox of[0,-S,S])for(const oy of[0,-S,S])f.call(null,px+ox,py+oy,i)}};
+ const dab=(px,py,rx,ry,a,k)=>{x.fillStyle=col(k);x.beginPath();x.ellipse(px,py,rx,ry,a,0,7);x.fill()};
+ const line=(px,py,dx,dy,w,k)=>{x.strokeStyle=col(k);x.lineWidth=w;x.beginPath();x.moveTo(px,py);x.quadraticCurveTo(px+dx/2+rnd(-6,6),py+dy/2,px+dx,py+dy);x.stroke()};
+ for(let i=0;i<5000;i++){x.fillStyle=col(rnd(.75,1.25));x.fillRect(rnd(0,S),rnd(0,S),3,3)}
+ if(kind=='bark'){many(90,(px,py)=>line(px,py,rnd(-5,5),rnd(30,90),rnd(3,8),rnd(.45,.7)));many(70,(px,py)=>line(px,py,rnd(-3,3),rnd(20,60),2,rnd(1.25,1.6)));many(5,(px,py)=>{dab(px,py,10,18,0,.45);dab(px,py,4,9,0,.8)})}
+ if(kind=='leaf'){many(420,(px,py)=>{const a=rnd(0,3.1),k=rnd(.6,1.5);dab(px+2,py+3,11,6,a,.5);dab(px,py,11,6,a,k)})}
+ if(kind=='grass'){many(40,(px,py)=>dab(px,py,rnd(10,26),rnd(8,20),0,rnd(.8,1.15)));many(700,(px,py)=>line(px,py,rnd(-5,5),-rnd(6,16),2,rnd(.7,1.6)));many(60,(px,py)=>dab(px,py,3,2,0,rnd(1.5,1.9)))}
+ if(kind=='rock'){many(45,(px,py)=>{const w=rnd(14,34),h=rnd(10,24),a=rnd(-.4,.4);dab(px,py+3,w,h,a,.55);dab(px,py,w,h,a,rnd(.8,1.2));dab(px-w*.2,py-h*.3,w*.5,h*.3,a,1.3)});many(25,(px,py)=>line(px,py,rnd(-25,25),rnd(10,30),2,.4))}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=4;return t}
 const mat=o=>new THREE.MeshPhongMaterial(Object.assign({shininess:0},o));
-const bark=mat({map:tex(95,62,35,3)}),leaf=mat({map:tex(42,105,48,4)}),dirt=mat({map:tex(70,84,40,60)}),skin=mat({color:0x99bf8c}),fur=mat({color:0x40664d}),dark=mat({color:0x140d1a});
+const bark=mat({map:tex(105,70,42,2,'bark')}),leaf=mat({map:tex(48,112,52,3,'leaf')}),dirt=mat({map:tex(72,96,42,30,'grass')}),skin=mat({color:0x99bf8c}),fur=mat({color:0x40664d}),dark=mat({color:0x140d1a});
 function mesh(geo,m,p,parent=scene){const o=new THREE.Mesh(geo,m);o.position.copy(p);parent.add(o);return o}
 const ball=(r,m,p,par)=>mesh(new THREE.SphereGeometry(r,10,8),m,p,par);
 const box=(x,y,z,m,p,par)=>mesh(new THREE.BoxGeometry(x,y,z),m,p,par);
@@ -25,7 +34,7 @@ function limb(a,b,r,m,solid=true){const d=b.clone().sub(a),o=mesh(new THREE.Cyli
 const ground=mesh(new THREE.PlaneGeometry(80,80,40,40),dirt,V());ground.rotation.x=-Math.PI/2;
 const trees=[],woods=new THREE.Group();scene.add(woods);
 function forest(code){woods.clear();trees.length=0;for(let i=solids.length-1;i>=0;i--)if(solids[i].tree)solids.splice(i,1);
- let n=[...code].reduce((a,c)=>a*31+c.charCodeAt(0),7)>>>0;const R=(a,b)=>{n=(n*1664525+1013904223)>>>0;return a+n/4294967296*(b-a)};
+ let n=[...code].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);const R=(a,b)=>{n=(n*1664525+1013904223)>>>0;return a+n/4294967296*(b-a)};
  const wood=(a,b,r)=>{woods.add(limb(a,b,r,bark));solids[solids.length-1].tree=true};
  for(let i=0;i<70;i++){const x=R(-35,35),z=R(-35,35),h=R(12,20),r=R(.6,1.1),turn=R(0,6.3);if(Math.hypot(x,z)<9||Math.hypot(x,z-18)<9)continue;
   trees.push({x,z,r});wood(V(x,0,z),V(x,h,z),r);
@@ -55,7 +64,7 @@ function moveHand(h,goal){
  // let go as soon as the controller lifts away from the surface
  const rel=goal.clone().sub(rig.position),step=h.rel?rel.clone().sub(h.rel):V();h.rel=rel;
  const lift=step.dot(h.n);
- if(lift>.003&&lift>step.length()*.6){h.n.set(0,0,0);const q=goal.clone();push(q,.06);h.pos.copy(q);return null}
+ if((lift>.002&&lift>step.length()*.25)||h.pos.distanceTo(goal)>.6){h.n.set(0,0,0);const q=goal.clone();push(q,.06);h.pos.copy(q);return null}
  const target=goal.clone().addScaledVector(h.n,-.005),d=target.clone().sub(h.pos),steps=Math.min(40,Math.ceil(d.length()/.04));
  d.divideScalar(steps||1);const p=h.pos.clone();
  for(let i=0;i<steps;i++){p.add(d);const n=push(p,.06);if(n){h.pos.copy(p);h.n.copy(n);
@@ -201,11 +210,11 @@ panel(2,1.5,V(0,1.2,21.3),Math.PI,p=>{
  ['name','color','code'].forEach((t,i)=>key(p,t.toUpperCase(),20+i*130,145,120,55,()=>{tab=t;typed=''},tab==t));
  key(p,me.open?'MIC: OPEN':'MIC: PUSH A/X',430,145,340,55,()=>{me.open=!me.open;save()});
  text(p,`new ${tab}: ${typed}`,20,245,34,'#ff8');
- [...(A+'0123456789')].forEach((ch,i)=>key(p,ch,20+i%9*85,270+(i/9|0)*62,75,54,()=>{if(typed.length<(tab=='name'?10:tab=='color'?3:4))typed+=ch}));
+ [...(A+'0123456789')].forEach((ch,i)=>key(p,ch,20+i%9*85,270+(i/9|0)*62,75,54,()=>{if(typed.length<(tab=='name'?10:tab=='color'?3:20))typed+=ch}));
  key(p,'DEL',20,525,200,55,()=>typed=typed.slice(0,-1));
  key(p,'ENTER',240,525,300,55,()=>{if(tab=='name'&&typed)me.name=typed;
   if(tab=='color'&&/^\d{3}$/.test(typed)){me.color=typed;self.m.color.set(css(typed));skin.color.set(css(typed));fur.color.set(css(typed))}
-  if(tab=='code'&&typed.length==4){me.code=typed;join()}save();typed=''})});
+  if(tab=='code'&&typed.length>0){me.code=typed;join()}save();typed=''})});
 skin.color.set(css(me.color));fur.color.set(css(me.color));
 
 // Leaderboard in the gazebo (both sides)
@@ -252,13 +261,14 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
  const ptt=hands.some(h=>h.pad&&h.pad.buttons[4]&&h.pad.buttons[4].pressed),on=me.open||ptt;
  if(mic)mic.getAudioTracks()[0].enabled=on;
  me.talk=on&&level()>12;talking=me.talk;
- self.g.position.copy(head);self.g.rotation.y=yaw;self.mouth.scale.y=me.talk?2+Math.random()*4:1;
+ self.g.position.copy(head);self.g.rotation.y=yaw;
+ self.head.quaternion.setFromAxisAngle(V(0,1,0),-yaw).multiply(q);self.mouth.scale.y=me.talk?2+Math.random()*4:1;
  // show your own arms in the mirror
  for(const p of panels){hands.forEach((h,i)=>{const l=p.o.worldToLocal(h.pos.clone());let hit=null;
    if(Math.abs(l.z)<.13){const x=(l.x+p.w/2)*400,y=p.c.height/2-l.y*400;hit=p.keys.find(k=>x>k.x&&x<k.x+k.w&&y>k.y&&y<k.y+k.h)}
    const id=hit?hit.x+','+hit.y:'';if(hit&&p.down[i]!=id)hit.fn();p.down[i]=id})}
  draw-=dt;if(draw<0){draw=.2;for(const p of panels){p.keys=[];p.x.fillStyle='#111a22';p.x.fillRect(0,0,p.c.width,p.c.height);p.draw(p);p.tx.needsUpdate=true}}
- tick-=dt;if(tick<0){tick=.07;const d={n:me.name,c:me.color,t:me.talk,p:head.toArray(),y:yaw,
+ tick-=dt;if(tick<0){tick=.07;const d={n:me.name,c:me.color,t:me.talk,p:head.toArray(),y:yaw,q:q.toArray(),
    h:hands.map(h=>[h.pos.toArray(),h.model.quaternion.toArray(),h.fingers.map(f=>[f.rotation.x,f.rotation.y])])};
   for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({...d,own})}
  for(const id in peers){const o=peers[id],d=o.pose;if(o.seen&&Date.now()-o.seen>8000){drop(id);continue}if(!d)continue;
@@ -266,7 +276,7 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
   a.head.position.fromArray(d.p);
   if(!a.tag){const c=document.createElement('canvas');c.width=512;c.height=96;a.cv=c;a.tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),fog:false}));a.tag.scale.set(.8,.15,1);a.g.add(a.tag)}
   if(a.label!==o.name){a.label=o.name;const x=a.cv.getContext('2d');x.clearRect(0,0,512,96);x.font='64px monospace';x.textAlign='center';x.lineWidth=8;x.strokeStyle='#000';x.fillStyle='#fff';x.strokeText(o.name,256,70);x.fillText(o.name,256,70);a.tag.material.map.needsUpdate=true}
-  a.tag.position.fromArray(d.p);a.tag.position.y+=.35;a.head.rotation.y=d.y;a.body.position.fromArray(d.p);a.body.rotation.y=d.y;
+  a.tag.position.fromArray(d.p);a.tag.position.y+=.35;if(d.q)a.head.quaternion.fromArray(d.q);else a.head.rotation.y=d.y;a.body.position.fromArray(d.p);a.body.rotation.y=d.y;
   a.mouth.scale.y=o.talk?2+Math.random()*4:1;
   a.hs.forEach((s,i)=>{const[p,r,f]=d.h[i];s.h.position.fromArray(p);s.h.quaternion.fromArray(r);s.f.forEach((n,k)=>n.rotation.set(f[k][0],f[k][1],0))});
   for(const s of a.hs){const from=a.body.position.clone().add(V(s.s*.2,-.3,0).applyAxisAngle(V(0,1,0),d.y)),v=s.h.position.clone().sub(from);
@@ -330,7 +340,7 @@ update=function(dt){before(dt);
 </script>
 <script>
 // Rock wall around the map: 35 high (tallest tree is about 24), nothing to grip
-const rock=mat({map:tex(105,105,112,6)});
+const rock=mat({map:tex(108,108,116,6,'rock')});
 for(const s of[-1,1]){box(2,36,82,rock,V(s*40,18,0));box(82,36,2,rock,V(0,18,s*40))}
 for(let i=-38;i<=38;i+=4)for(const s of[-1,1]){mesh(new THREE.DodecahedronGeometry(rnd(1.2,2.4)),rock,V(s*39.8,rnd(0,2),i));mesh(new THREE.DodecahedronGeometry(rnd(1.2,2.4)),rock,V(i,rnd(0,2),s*39.8))}
 const inside=update;
