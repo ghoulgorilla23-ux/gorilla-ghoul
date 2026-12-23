@@ -96,7 +96,7 @@ document.getElementById('go').onclick=async()=>{
  catch(e){msg.textContent='Could not start VR: '+e.message}};
 
 let t=location.search.includes('night')?720:0,weather=0,last=0,speed=3,crashed=false;
-const vel=V();let wander=null,spot=null,sight=false,lookT=0,talking=false;
+const vel=V();let boost=1;let wander=null,spot=null,sight=false,lookT=0,talking=false;
 // Can the bot see your head? Close enough, in front of it, nothing in the way
 function canSee(head){const eye=ghoul.position.clone().add(V(0,1.6,0)),d=head.clone().sub(eye),len=d.length();
  if(len>15)return false;d.normalize();
@@ -113,14 +113,14 @@ function update(dt){rig.updateMatrixWorld(true);
  const head=V().setFromMatrixPosition(camera.matrixWorld),start=rig.position.clone(),move=V();let n=0;
  for(const h of hands){if(!h.pad)continue;
   const sh=head.clone().add(V(h.side*.2,-.25,0).applyQuaternion(camera.quaternion));
-  const goal=h.grip.getWorldPosition(V()).sub(sh).multiplyScalar(1.4).add(sh);
+  const goal=h.grip.getWorldPosition(V()).sub(sh).multiplyScalar(1.4*boost).add(sh);
   const m=moveHand(h,goal);if(m){move.add(m);n++}
   h.model.position.copy(h.pos);h.grip.getWorldQuaternion(h.model.quaternion);
   const b=h.pad.buttons,val=i=>b[i]?b[i].value:0;
   h.fingers[0].rotation.y=h.side*(val(4)?.2:.9);h.fingers[0].rotation.x=-val(4)*1.2;
   h.fingers[1].rotation.x=-val(1)*1.6;h.fingers[2].rotation.x=-val(0)*1.6;
   const d=h.pos.clone().sub(sh);h.arm.position.copy(sh).addScaledVector(d,.5);h.arm.scale.y=d.length();h.arm.quaternion.setFromUnitVectors(V(0,1,0),d.normalize())}
- if(n){move.divideScalar(n);rig.position.add(move);vel.copy(move).divideScalar(dt).clampLength(0,7)}
+ if(n){move.divideScalar(n);rig.position.add(move);vel.copy(move).divideScalar(dt).clampLength(0,7*boost)}
  else{vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
  const shift=rig.position.clone().sub(start);
  for(const off of[0,-.5]){const p=head.clone().add(shift);p.y+=off;const before=p.clone(),nn=push(p,.22);
@@ -229,10 +229,10 @@ let peer,peers={},mic,level=()=>0;
 function get(id){return peers[id]||(peers[id]={})}
 function drop(id){const q=peers[id];if(!q)return;if(q.av)scene.remove(q.av.g);if(q.audio)q.audio.srcObject=null;delete peers[id]}
 function data(c){c.on('open',()=>get(c.peer).conn=c);
- c.on('data',d=>{if(d.cmd){obey(c,d);return}checkOwner(c,d);const q=get(c.peer);q.conn=c;Object.assign(q,{name:String(d.n).slice(0,10),color:/^\d{3}$/.test(d.c)?d.c:'555',talk:!!d.t,seen:Date.now()});if(d.p)q.pose=d});
+ c.on('data',d=>{if(d.cmd){obey(c,d);return}if(d.game){game(d.game);return}if(d.p){const q=get(c.peer);q.at=Date.now();q.lava=!!d.lv}checkOwner(c,d);const q=get(c.peer);q.conn=c;Object.assign(q,{name:String(d.n).slice(0,10),color:/^\d{3}$/.test(d.c)?d.c:'555',talk:!!d.t,seen:Date.now()});if(d.p)q.pose=d});
  c.on('close',()=>drop(c.peer))}
 function voice(call){call.on('stream',s=>{const q=get(call.peer);q.audio=new Audio();q.audio.srcObject=s;q.audio.muted=!!q.muted;q.audio.play()})}
-function join(){if(banned)return;forest(me.code);if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+me.code+'-';
+function join(){if(banned)return;forest(me.code);if(peer)peer.destroy();Object.keys(peers).forEach(drop);const pre='gghoul-'+(me.mode=='infect'?'i-':'')+me.code+'-';
  const tryslot=i=>{if(i>9)return;const p=peer=new Peer(pre+i);
   p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();tryslot(i+1)}});
   p.on('connection',c=>{if(c.metadata!='probe')data(c)});p.on('call',c=>{c.answer(mic);voice(c)});
@@ -243,11 +243,11 @@ function join(){if(banned)return;forest(me.code);if(peer)peer.destroy();Object.k
   level=()=>{ac.resume();an.getByteTimeDomainData(buf);return Math.max(...buf)-128};mic.getAudioTracks()[0].enabled=false}catch(e){}auto()})();
 
 // Join the busiest public room that has space (private codes are never searched)
-function auto(){const rooms=['KQZT','BVNM','PLRX','DWGH','FJSA'],count=rooms.map(()=>0),probe=new Peer();let done=false;
- const finish=()=>{if(done)return;done=true;probe.destroy();if(me.code!='....')return;
+function auto(){const rooms=['KQZT','BVNM','PLRX','DWGH','FJSA'],count=rooms.map(()=>0),probe=new Peer(),mode=me.mode;let done=false;
+ const finish=()=>{if(done)return;done=true;probe.destroy();if(me.code!='....'||me.mode!==mode)return;
   const open=rooms.map((r,i)=>[r,count[i]]).filter(x=>x[1]<10),best=Math.max(...open.map(x=>x[1])),pick=open.filter(x=>x[1]==best);
   me.code=pick.length?pick[Math.random()*pick.length|0][0]:code4();join()};
- probe.on('open',()=>{rooms.forEach((r,i)=>{for(let j=0;j<10;j++){const c=probe.connect('gghoul-'+r+'-'+j,{metadata:'probe'});c.on('open',()=>count[i]++)}});setTimeout(finish,4000)});
+ probe.on('open',()=>{rooms.forEach((r,i)=>{for(let j=0;j<10;j++){const c=probe.connect('gghoul-'+(mode=='infect'?'i-':'')+r+'-'+j,{metadata:'probe'});c.on('open',()=>count[i]++)}});setTimeout(finish,4000)});
  setTimeout(finish,9000)}
 
 let tick=0,draw=0,own=null,banned=false;try{banned=!!localStorage.getItem('gghoul-ban')}catch(e){}
@@ -270,7 +270,7 @@ update=function(dt){if(!location.search.includes('night'))t=Date.now()/1000%1440
  draw-=dt;if(draw<0){draw=.2;for(const p of panels){p.keys=[];p.x.fillStyle='#111a22';p.x.fillRect(0,0,p.c.width,p.c.height);p.draw(p);p.tx.needsUpdate=true}}
  tick-=dt;if(tick<0){tick=.07;const d={n:me.name,c:me.color,t:me.talk,p:head.toArray(),y:yaw,q:q.toArray(),
    h:hands.map(h=>[h.pos.toArray(),h.model.quaternion.toArray(),h.fingers.map(f=>[f.rotation.x,f.rotation.y])])};
-  for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({...d,own})}
+  for(const o of Object.values(peers))if(o.conn&&o.conn.open)o.conn.send({...d,own,lv:me.lava})}
  for(const id in peers){const o=peers[id],d=o.pose;if(o.seen&&Date.now()-o.seen>8000){drop(id);continue}if(!d)continue;
   if(!o.av){o.av=avatar(0x555555,true);scene.add(o.av.g)}const a=o.av;a.m.color.set(css(o.color));
   a.head.position.fromArray(d.p);
@@ -351,5 +351,39 @@ const inside=update;
 update=function(dt){inside(dt);
  const off=V().setFromMatrixPosition(camera.matrixWorld).sub(V().setFromMatrixPosition(rig.matrixWorld));
  for(const a of['x','z']){const p=rig.position[a]+off[a];if(Math.abs(p)>37.5){rig.position[a]=Math.sign(p)*37.5-off[a];if(vel[a]*p>0)vel[a]=0}}};
+</script>
+<script>
+// Lava infection: the lowest slot in the room picks who starts and resets the round
+const lavaMat=mat({map:tex(235,85,10,2,'rock'),emissive:0x661500});
+let wait=Date.now()+5000,safe=0,status='';const touched={};
+function game(g){if(me.mode!='infect')return;
+ if(g=='reset'){me.lava=false;safe=Date.now()+4000;wait=Date.now()+5000}
+ else if(g=='tag'&&Date.now()>safe)me.lava=true}
+const tell=(id,g)=>{const o=peers[id];if(o&&o.conn&&o.conn.open)o.conn.send({game:g})};
+function paint(root,mats,on){root.traverse(o=>{if(!o.isMesh)return;const base=o.userData.base||(o.userData.base=o.material);if(mats.includes(base))o.material=on?lavaMat:base})}
+function setMode(m){if(me.mode==m||(m=='casual'&&!me.mode))return;me.mode=m;me.lava=false;me.code='....';wait=Date.now()+8000;
+ if(peer)peer.destroy();peer=null;Object.keys(peers).forEach(drop);rig.position.set(0,0,18);vel.set(0,0,0);auto()}
+panel(1.2,.8,V(2.4,1.2,15.6),Math.PI*1.75,p=>{const inf=me.mode=='infect';
+ text(p,'GAME MODE',20,45,36,'#f83');
+ key(p,'CASUAL',20,70,210,90,()=>setMode('casual'),!inf);key(p,'INFECTION',250,70,210,90,()=>setMode('infect'),inf);
+ text(p,status,20,220,28)});
+const calm=update;
+update=function(dt){calm(dt);
+ const now=Date.now(),inf=me.mode=='infect';if(!inf)me.lava=false;
+ const ids=Object.keys(peers).filter(id=>peers[id].av&&now-peers[id].at<3000);
+ status=inf?'waiting for players':'casual';
+ if(inf&&peer&&ids.length){const total=ids.length+1,hot=ids.filter(id=>peers[id].lava),n=hot.length+(me.lava?1:0);
+  status=`lava: ${n}/${total}`;
+  if([peer.id,...ids].sort()[0]===peer.id&&now>wait){
+   if(n==0){const all=[peer.id,...ids],pick=all[Math.random()*all.length|0];pick==peer.id?game('tag'):tell(pick,'tag');wait=now+4000}
+   else if(n==total){ids.forEach(id=>tell(id,'reset'));game('reset')}}
+  if(me.lava)for(const id of ids){const q=peers[id];if(q.lava||now-touched[id]<1000)continue;
+   const a=V().fromArray(q.pose.p),b=a.clone();b.y-=.45;
+   if(hands.some(h=>h.pos.distanceTo(a)<.35||h.pos.distanceTo(b)<.4)){touched[id]=now;tell(id,'tag')}}}
+ else if(inf&&me.lava&&now>wait)me.lava=false;
+ boost=me.lava?1.1:1;
+ paint(self.g,[self.m],me.lava);for(const h of hands){paint(h.model,[skin],me.lava);paint(h.arm,[fur],me.lava)}
+ for(const o of Object.values(peers))if(o.av)paint(o.av.g,[o.av.m],inf&&o.lava);
+};
 </script>
 </body></html>
